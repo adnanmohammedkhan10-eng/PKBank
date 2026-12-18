@@ -9,15 +9,13 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Unzip project
-        run: unzip -o PKBank_Native_Android_Project-2.zip
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -30,17 +28,48 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Extract PK Bank Project
+        run: |
+          mkdir -p source
+          unzip -o PKBank_Native_Android_Project-2.zip -d source
+
       - name: Install Android SDK
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          SDKMANAGER=$(find "$ANDROID_HOME" -name sdkmanager -type f | head -1)
+          echo "SDK Manager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build APK
-        run: gradle -p PKBankAndroid assembleDebug
+        run: |
+          WRAPPER=$(find source -name gradlew -type f | head -1)
 
-      - name: Save APK
+          if [ -n "$WRAPPER" ]; then
+            chmod +x "$WRAPPER"
+            cd "$(dirname "$WRAPPER")"
+            ./gradlew assembleDebug
+          else
+            PROJECT=$(find source -name settings.gradle -o -name settings.gradle.kts | head -1)
+            if [ -z "$PROJECT" ]; then
+              echo "Android Gradle project not found"
+              exit 1
+            fi
+            gradle -p "$(dirname "$PROJECT")" assembleDebug
+          fi
+
+      - name: Find APK
+        run: |
+          find source -name "*.apk" -type f
+          APK=$(find source -name "app-debug.apk" -type f | head -1)
+          if [ -z "$APK" ]; then
+            echo "APK file not generated"
+            exit 1
+          fi
+          mkdir -p output
+          cp "$APK" output/PK-Bank.apk
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: PK-Bank-APK
-          path: PKBankAndroid/app/build/outputs/apk/debug/app-debug.apk
-
+          path: output/PK-Bank.apk
